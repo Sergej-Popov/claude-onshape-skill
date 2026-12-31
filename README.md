@@ -14,7 +14,7 @@ Or copy `SKILL.md` into `~/.claude/skills/claude-onshape-skill/`.
 
 ## Requirements
 
-- Claude Code (or another agent that supports skills) with the Claude in Chrome extension connected.
+- Claude Code (or another agent that supports skills) with either the Claude in Chrome extension connected, or the `cdp-chrome` skill (Playwright over CDP, `--bridge` into your own browser profile). `SKILL.md` has a translation table; the recipes were verified live with cdp-chrome.
 - An Onshape account, signed in to Chrome. The skill uses only your browser session. It needs no API keys, and its API calls are read-only.
 
 ## Use

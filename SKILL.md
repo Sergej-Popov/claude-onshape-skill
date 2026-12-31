@@ -1,17 +1,46 @@
 ---
 name: claude-onshape-skill
-description: Field notes for driving Onshape (cad.onshape.com) through the Claude in Chrome browser tools - keyboard shortcuts, sketch/dimension/fillet click recipes, feature dialogs, assemblies, and read-only REST API calls from the page that replace slow clicking. Use whenever working in an Onshape document in Chrome.
+description: Field notes for driving Onshape (cad.onshape.com) from a browser - keyboard shortcuts, sketch/dimension/fillet click recipes, feature dialogs, assemblies, and read-only REST API calls from the page that replace slow clicking. Written for the Claude in Chrome tools, verified with the cdp-chrome skill (Playwright over CDP, `--bridge`). Use whenever working in an Onshape document in Chrome or Brave.
 ---
 
-# Onshape via Claude in Chrome
+# Onshape via cdp-chrome (or Claude in Chrome)
 
 Practical notes for working in Onshape fast. Generic Onshape knowledge only, no project specifics.
+
+## Driving it with cdp-chrome (verified 2026-12-31, Brave Default profile through the bridge)
+
+The recipes below were first written for the Claude in Chrome tools (`javascript_tool`, `computer`, `find`, `browser_batch`...). Everything in them works with cdp-chrome too; use this table to translate. A body runs in Node: `page` is Playwright, and DOM code goes inside `page.evaluate(() => ...)`.
+
+```bash
+node ~/.claude/skills/cdp-chrome/scripts/cdp.ts --bridge --bridge-profile Default --agent <you> --purpose "<task>" \
+  --launch "https://cad.onshape.com/documents/DID/w/WID/e/EID" --expect cad.onshape.com --file body.js
+```
+
+| Claude in Chrome | cdp-chrome body |
+|---|---|
+| `javascript_tool` (page JS, `fetch('/api/v6/...')`) | `await page.evaluate(async () => {...})` (same origin, session cookies, so the REST API recipes work unchanged; return a string) |
+| `navigate` | `--launch <url>` on the first call, then `await goto(url)` |
+| `screenshot` | `await page.screenshot({path})`, then Read the PNG. The screenshot is in CSS px (innerWidth wide), so **k = 1**: screenshot coordinates are click coordinates, no scaling |
+| `left_click`, `hover` | `await page.mouse.move(x,y)` (do it twice, 5 px apart, then wait about 600 ms for snapping), `await page.mouse.click(x,y)`; right-click: `{button:'right'}` |
+| `left_click_drag` / the synthetic `__drag` helper | real drag with intermediate moves works, including box selection: `mouse.move(x1,y1); mouse.down(); mouse.move(x2,y2,{steps:20}); mouse.up()` (left to right) |
+| `scroll` (zoom) | `await page.mouse.move(x,y); await page.mouse.wheel(0,-300)` |
+| `key` / `type` | `page.keyboard.press('g')`, `press('Shift+7')`, `press('Control+a')`, `keyboard.type('40 mm')`. Modifiers are capitalised (`Shift+7`, not `shift+7`); `Enter` (or `Return`), `Escape` |
+| `find` + ref click on tree rows and menu items | `await click('Front')` / `click('Send to trash')` (visible exact text), or `page.getByText(...).filter({visible:true})` |
+| `get_page_text` | still useless on the canvas; `text('body')` reads the tree, dialogs and lists |
+| `gif_creator` | not available; step and `page.screenshot` per frame |
+| `browser_batch` | one body with several steps (one call, many actions) |
+
+- **Focus shim not needed.** cdp-chrome turns on CDP focus emulation, so `document.hidden` is false, `hasFocus()` is true and the tab keeps its Onshape connection in a background tab; screenshots work without raising the window. Don't pass `--focus`. The `__clickText`, `__inputs` and `__focusInput` page helpers still work if defined inside `page.evaluate`.
+- **Create a document** (Free plan: it is public): `click('Create')`, `click('Document…')`, focus the name input (`input` whose value is "Untitled document", via `page.evaluate`, then `keyboard.type`), click "Create public document", `page.waitForURL(/\/documents\/\w+\/w\//)`, wait about 6 s for the Part Studio to load.
+- **Delete a document:** right-click its row in the list (`span.document-list-item-name`) -> "Send to trash" -> confirm; then Trash -> right-click -> Delete -> "Delete forever". The confirm buttons are slow to answer to `locator.click()` (the call can hang for minutes): click the button by coordinates with `page.mouse.click` instead.
+- Sketch, dimension, box select, extrude (`Shift+E`, depth typed into the focused field, green check at about x 424, y 93), `Shift+7`, `n`, `g`, `d`, right-click canvas menu and "Search tools" (`document.querySelector('button.command-search-trigger').click()`, then type) were all exercised live; the API then returned the exact sketch coordinates and part bounding box.
+- Real keyboard and mouse events reach Onshape (`ctrl+a` selects inside a focused input; check `document.activeElement.tagName` first as below).
 
 ## Golden rules
 
 - **Read before clicking.** The REST API works from inside the page with the user's session (same origin, cookies), so a `fetch('/api/v6/...')` in `javascript_tool` returns exact feature parameters, sketch coordinates and assembly placements in one call. Use it to learn the model, then use the UI to change it. See "REST API from the page".
 - **Never trust the screenshot for numbers.** Read dimensions from edit boxes or the API.
-- **Onshape disconnects when its window isn't focused/visible** (the user is working in other windows). Run this focus shim right after every page load or navigation (it doesn't survive a reload):
+- **Onshape disconnects when its window isn't focused/visible** (the user is working in other windows). With cdp-chrome this is handled (see above); with Claude in Chrome run this focus shim right after every page load or navigation (it doesn't survive a reload):
   ```js
   Object.defineProperty(Document.prototype,'hidden',{configurable:true,get(){return false;}});
   Object.defineProperty(Document.prototype,'visibilityState',{configurable:true,get(){return 'visible';}});
